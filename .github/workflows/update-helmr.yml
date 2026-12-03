@@ -1,0 +1,59 @@
+# Moves Casks/helmr.rb to Helmr's latest release. It checks the disk image's SHA-256 against the
+# release's SHA256SUMS and commits through the GitHub API, so the commit is signed by GitHub.
+
+name: Update Helmr
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: update-helmr
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Update the cask
+        env:
+          GH_TOKEN: ${{ github.token }}
+          APP_REPO: neelrocketbots/helmr
+          CASK: Casks/helmr.rb
+        run: |
+          set -euo pipefail
+          tag=$(gh release view -R "$APP_REPO" --json tagName --jq .tagName)
+          version=${tag#v}
+          if [[ ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Unexpected latest tag: $tag"
+            exit 1
+          fi
+
+          blob=$(gh api "repos/$GITHUB_REPOSITORY/contents/$CASK?ref=main")
+          blob_sha=$(jq -r .sha <<<"$blob")
+          jq -r .content <<<"$blob" | base64 -d >cask.rb
+          current=$(sed -nE 's/^  version "(.*)"$/\1/p' cask.rb)
+          if [[ $current == "$version" ]]; then
+            echo "Already at $version."
+            exit 0
+          fi
+
+          dmg="Helmr-$version.dmg"
+          gh release download "$tag" -R "$APP_REPO" -p "$dmg" -p SHA256SUMS
+          listed=$(awk -v f="$dmg" '$2 == f { print $1 }' SHA256SUMS)
+          actual=$(sha256sum "$dmg" | cut -d' ' -f1)
+          if [[ -z $listed || $listed != "$actual" ]]; then
+            echo "::error::$dmg does not match the release's SHA256SUMS."
+            exit 1
+          fi
+
+          sed -i -E -e "s/^  version \".*\"$/  version \"$version\"/" \
+            -e "s/^  sha256 \".*\"$/  sha256 \"$actual\"/" cask.rb
+          gh api -X PUT "repos/$GITHUB_REPOSITORY/contents/$CASK" \
+            -f message="helmr $version" -f branch=main -f sha="$blob_sha" \
+            -f content="$(base64 -w0 cask.rb)" --jq .commit.html_url
+          echo "Moved the cask from $current to $version."
