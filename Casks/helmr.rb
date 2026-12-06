@@ -1,6 +1,6 @@
 cask "helmr" do
-  version "0.7.0"
-  sha256 "d660cb749da739c9df182e7a851b7b1ec5ba52c3a075b5cf89e52760d140febc"
+  version "0.8.0"
+  sha256 "da7683aca4f5e0ed99a49f738fde13503ec9ff174b89f15fe87f848534ee5716"
 
   url "https://github.com/neelrocketbots/helmr/releases/download/v#{version}/Helmr-#{version}.dmg"
   name "Helmr"
